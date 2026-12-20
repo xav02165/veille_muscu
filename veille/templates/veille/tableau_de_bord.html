@@ -1,12 +1,16 @@
 <!doctype html>
 <html lang="fr">
 <head><meta charset="utf-8"><title>Veille Muscu</title></head>
+
 <body>
   <h1>Tableau de bord</h1>
   <p>Connecté en tant que {{ request.user.username }}.</p>
   <form method="post" action="{% url 'logout' %}">
+    
     {% csrf_token %}
     <button type="submit">Déconnexion</button>
+
+    <p><a href="{% url 'admin:index' %}">Gérer les sources (Admin)</a></p>
   </form>
 </body>
 </html>
