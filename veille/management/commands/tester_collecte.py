@@ -40,3 +40,5 @@ class Command(BaseCommand):
                 f"Terminé : {total_ajoutes} fiche(s) brute(s) créée(s), {total_doublons} doublon(s) ignoré(s)."
             )
         )
+
+        
