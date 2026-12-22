@@ -31,14 +31,12 @@ class Command(BaseCommand):
                     url_origine=item["url_origine"][:500],
                     date_publication=item["date_publication"],
                     resume_structure=extrait,
-                    statut_filtre="retenu",
+                    statut_filtre="brut",
                 )
                 total_ajoutes += 1
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Terminé : {total_ajoutes} fiche(s) brute(s) créée(s), {total_doublons} doublon(s) ignoré(s)."
+                f"Terminé : {total_ajoutes} fiche(s) créée(s), {total_doublons} doublon(s) ignoré(s)."
             )
         )
-
-        

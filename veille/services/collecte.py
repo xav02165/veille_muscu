@@ -87,5 +87,38 @@ def executer_collecte(jours: int = 7, limite: int = 0) -> dict:
                 statut_filtre="brut",
             )
             stats["crees"] += 1
+            return stats
 
-    return stats
+def collecter_entrees_source(source: Source, jours: int = 7, limite: int = 0) -> list[dict]:
+    """Retourne les entrées récentes d'une source sans créer de Fiche."""
+    seuil = dj_timezone.now() - timedelta(days=jours)
+    flux = feedparser.parse(source.url_flux)
+    entries = list(getattr(flux, "entries", []))
+    entries_fenetre = [e for e in entries if convertir_date_entree(e) >= seuil]
+    if limite > 0:
+        entries_fenetre = entries_fenetre[:limite]
+
+    resultats = []
+    for entry in entries_fenetre:
+        url_origine = (getattr(entry, "link", "") or "").strip()
+        if not url_origine:
+            continue
+
+        titre = (getattr(entry, "title", "") or "Sans titre").strip()
+        date_pub = convertir_date_entree(entry)
+        description = (getattr(entry, "summary", "") or "").strip()
+
+        video_id = extraire_video_id(url_origine)
+        texte_brut = recuperer_transcription_youtube(video_id) or description
+
+        resultats.append(
+            {
+                "titre": titre,
+                "url_origine": url_origine,
+                "date_publication": date_pub,
+                "texte_brut": texte_brut,
+            }
+        )
+
+    return resultats
+    
