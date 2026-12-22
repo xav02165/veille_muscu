@@ -1,16 +1,235 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="fr">
-<head><meta charset="utf-8"><title>Veille Muscu</title></head>
-
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Veille Muscu — Tableau de bord</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: #111315;
+            color: #e6e8eb;
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 2rem 1rem;
+            line-height: 1.5;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid #2a2e33;
+            padding-bottom: 1rem;
+        }
+        .header-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        .stats { font-size: 0.9rem; color: #9aa0a6; }
+        .stats strong { color: #e6e8eb; }
+        .messages {
+            margin-bottom: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .message {
+            background: #0f291e;
+            border: 1px solid #10b981;
+            color: #a7f3d0;
+            padding: 0.75rem 1rem;
+            border-radius: 8px;
+            font-size: 0.92rem;
+        }
+        .message.error, .message.warning {
+            background: #3b1114;
+            border-color: #ef4444;
+            color: #fecaca;
+        }
+        .filtres {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            margin-bottom: 2rem;
+            background: #1a1d21;
+            padding: 1rem;
+            border-radius: 8px;
+            border: 1px solid #2a2e33;
+        }
+        input, select, button {
+            background: #111315;
+            color: #e6e8eb;
+            border: 1px solid #3c4043;
+            border-radius: 6px;
+            padding: 0.5rem 0.75rem;
+            font-size: 0.9rem;
+        }
+        input { flex: 1; min-width: 200px; }
+        button {
+            background: #2563eb;
+            border-color: #2563eb;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        button:hover { background: #1d4ed8; }
+        button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+        .btn-secondaire {
+            background: #22262c;
+            border-color: #3c4043;
+            font-size: 0.8rem;
+            padding: 0.35rem 0.65rem;
+        }
+        .btn-secondaire:hover { background: #2d333b; }
+        .reset {
+            color: #9aa0a6;
+            text-decoration: none;
+            font-size: 0.85rem;
+            align-self: center;
+        }
+        .carte {
+            background: #1a1d21;
+            border: 1px solid #2a2e33;
+            border-radius: 8px;
+            padding: 1.25rem;
+            margin-bottom: 1rem;
+        }
+        .carte-entete {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1rem;
+            margin-bottom: 0.75rem;
+        }
+        .carte-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-shrink: 0;
+        }
+        .carte h2 { margin: 0; font-size: 1.1rem; }
+        .carte h2 a { color: #60a5fa; text-decoration: none; }
+        .carte h2 a:hover { text-decoration: underline; }
+        .meta { font-size: 0.82rem; color: #9aa0a6; margin-top: 0.25rem; }
+        .badge {
+            font-size: 0.75rem;
+            padding: 0.2rem 0.55rem;
+            border-radius: 999px;
+            text-transform: uppercase;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .badge-retenu { background: #064e3b; color: #6ee7b7; }
+        .badge-ignore { background: #450a0a; color: #fca5a5; }
+        .badge-brut { background: #374151; color: #d1d5db; }
+        .resume {
+            white-space: pre-line;
+            font-size: 0.93rem;
+            color: #d1d5db;
+            background: #141619;
+            padding: 0.9rem;
+            border-radius: 6px;
+            border-left: 3px solid #2563eb;
+        }
+        .vide { text-align: center; color: #9aa0a6; padding: 3rem 1rem; }
+    </style>
+</head>
 <body>
-  <h1>Tableau de bord</h1>
-  <p>Connecté en tant que {{ request.user.username }}.</p>
-  <form method="post" action="{% url 'logout' %}">
-    
-    {% csrf_token %}
-    <button type="submit">Déconnexion</button>
+    <header>
+        <div>
+            <h1 style="margin:0; font-size:1.5rem;">Veille Muscu</h1>
+            <div class="stats">
+                <strong>{{ nb_retenues }}</strong> retenues · <strong>{{ nb_ignorees }}</strong> ignorées
+            </div>
+        </div>
 
-    <p><a href="{% url 'admin:index' %}">Gérer les sources (Admin)</a></p>
-  </form>
+        <div class="header-actions">
+            <form method="post" action="{% url 'veille:lancer_veille' %}" data-loading-form style="display:flex; gap:0.5rem; align-items:center;">
+                {% csrf_token %}
+                <select name="jours" aria-label="Fenêtre de collecte">
+                    <option value="1">1 jour</option>
+                    <option value="3">3 jours</option>
+                    <option value="7" selected>7 jours</option>
+                    <option value="30">30 jours</option>
+                </select>
+                <button type="submit" data-loading-label="Collecte & IA en cours...">Collecter & résumer (IA)</button>
+            </form>
+            <a href="/admin/" class="reset">Administration Django →</a>
+        </div>
+    </header>
+
+    {% if messages %}
+        <div class="messages">
+            {% for message in messages %}
+                <div class="message {{ message.tags }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <form method="get" class="filtres">
+        <input type="text" name="q" value="{{ recherche }}" placeholder="Rechercher (ex: triceps, Delavier, volume)...">
+
+        <select name="statut">
+            <option value="retenu" {% if statut_actif == "retenu" %}selected{% endif %}>Retenues uniquement</option>
+            <option value="ignore" {% if statut_actif == "ignore" %}selected{% endif %}>Ignorées (diététique/hors-sujet)</option>
+            <option value="tous" {% if statut_actif == "tous" %}selected{% endif %}>Toutes les fiches</option>
+        </select>
+
+        <select name="source">
+            <option value="">Toutes les sources</option>
+            {% for s in sources %}
+                <option value="{{ s.id }}" {% if source_active == s.id|stringformat:"s" %}selected{% endif %}>{{ s.nom }}</option>
+            {% endfor %}
+        </select>
+
+        <button type="submit">Filtrer</button>
+        <a href="{% url 'veille:tableau_de_bord' %}" class="reset">Réinitialiser</a>
+    </form>
+
+    {% for fiche in fiches %}
+        <article class="carte">
+            <div class="carte-entete">
+                <div>
+                    <h2>
+                        <a href="{{ fiche.url_origine }}" target="_blank" rel="noopener noreferrer">
+                            {{ fiche.titre }}
+                        </a>
+                    </h2>
+                    <div class="meta">
+                        {{ fiche.source.nom }} · {{ fiche.date_publication|date:"d/m/Y H:i" }}
+                    </div>
+                </div>
+                <div class="carte-actions">
+                    <span class="badge badge-{{ fiche.statut_filtre }}">{{ fiche.statut_filtre }}</span>
+                    <form method="post" action="{% url 'veille:resumer_fiche' fiche.pk %}" data-loading-form>
+                        {% csrf_token %}
+                        <button type="submit" class="btn-secondaire" data-loading-label="IA...">Re-résumer</button>
+                    </form>
+                </div>
+            </div>
+            <div class="resume">{{ fiche.resume_structure }}</div>
+        </article>
+    {% empty %}
+        <div class="vide">Aucune fiche ne correspond à ces filtres.</div>
+    {% endfor %}
+
+    <script>
+        document.querySelectorAll("form[data-loading-form]").forEach((form) => {
+            form.addEventListener("submit", () => {
+                const btn = form.querySelector("button[type='submit']");
+                if (!btn) return;
+                btn.disabled = true;
+                const label = btn.getAttribute("data-loading-label");
+                if (label) btn.textContent = label;
+            });
+        });
+    </script>
 </body>
 </html>

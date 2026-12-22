@@ -1,85 +1,91 @@
 from datetime import datetime, timedelta, timezone
-import re
 from urllib.parse import parse_qs, urlparse
-
 import feedparser
-from youtube_transcript_api import YouTubeTranscriptApi
+from django.utils import timezone as dj_timezone
+from veille.models import Fiche, Source
+
+try:
+    from youtube_transcript_api import YouTubeTranscriptApi
+except ImportError:
+    YouTubeTranscriptApi = None
 
 
-def _extraire_video_id(url: str) -> str | None:
-    """Extrait l'identifiant d'une vidéo YouTube depuis son URL."""
+def extraire_video_id(url: str) -> str | None:
+    if not url:
+        return None
     parsed = urlparse(url)
-    if "youtube.com" in parsed.netloc:
+    host = parsed.netloc.lower()
+    if "youtu.be" in host:
+        vid = parsed.path.strip("/")
+        return vid or None
+    if "youtube.com" in host:
+        if parsed.path.startswith("/shorts/"):
+            return parsed.path.split("/shorts/")[1].split("/")[0] or None
         qs = parse_qs(parsed.query)
-        if "v" in qs:
+        if "v" in qs and qs["v"]:
             return qs["v"][0]
-        match = re.search(r"/(?:shorts|embed)/([^/?]+)", parsed.path)
-        if match:
-            return match.group(1)
-    if "youtu.be" in parsed.netloc:
-        return parsed.path.lstrip("/") or None
     return None
 
 
-def _parser_date_entree(entry) -> datetime | None:
-    """Convertit la date d'un flux RSS en datetime UTC."""
-    struct_time = getattr(entry, "published_parsed", None) or getattr(entry, "updated_parsed", None)
-    if not struct_time:
-        return None
-    return datetime(*struct_time[:6], tzinfo=timezone.utc)
-
-
-def recuperer_transcription_youtube(url: str) -> str:
-    """Récupère les sous-titres d'une vidéo YouTube (FR puis EN en repli)."""
-    video_id = _extraire_video_id(url)
-    if not video_id:
+def recuperer_transcription_youtube(video_id: str) -> str:
+    if not video_id or YouTubeTranscriptApi is None:
         return ""
     try:
         api = YouTubeTranscriptApi()
         transcript = api.fetch(video_id, languages=["fr", "en"])
-        morceaux = [segment.text.strip() for segment in transcript if segment.text.strip()]
+        morceaux = [item.text.strip() for item in transcript if getattr(item, "text", "").strip()]
         return " ".join(morceaux)
     except Exception:
         return ""
 
 
-def collecter_entrees_source(source, jours: int = 7) -> list[dict]:
-    """
-    Lit le flux RSS d'une Source, filtre selon la fenêtre temporelle
-    et prépare les éléments bruts (sans appel LLM).
-    """
-    limite_date = datetime.now(timezone.utc) - timedelta(days=jours)
-    flux = feedparser.parse(source.url_flux)
-    resultats = []
+def convertir_date_entree(entry) -> datetime:
+    struct = getattr(entry, "published_parsed", None) or getattr(entry, "updated_parsed", None)
+    if struct:
+        return datetime(*struct[:6], tzinfo=timezone.utc)
+    return dj_timezone.now()
 
-    for entry in flux.entries:
-        url_origine = getattr(entry, "link", "").strip()
-        titre = getattr(entry, "title", "").strip() or "Sans titre"
-        if not url_origine:
-            continue
 
-        date_pub = _parser_date_entree(entry)
-        if date_pub and date_pub < limite_date:
-            continue
+def executer_collecte(jours: int = 7, limite: int = 0) -> dict:
+    """Collecte les sources actives et retourne un résumé chiffré."""
+    seuil = dj_timezone.now() - timedelta(days=jours)
+    sources = Source.objects.filter(actif=True)
 
-        resume_flux = getattr(entry, "summary", "").strip()
-        texte_brut = resume_flux
+    stats = {"sources": sources.count(), "crees": 0, "doublons": 0}
+    if not sources.exists():
+        return stats
 
-        if source.type_source == "youtube_rss":
-            transcription = recuperer_transcription_youtube(url_origine)
-            if transcription:
-                texte_brut = transcription
-            elif resume_flux:
-                texte_brut = f"[Transcription indisponible - description]\n{resume_flux}"
+    for source in sources:
+        flux = feedparser.parse(source.url_flux)
+        entries = list(getattr(flux, "entries", []))
+        entries_fenetre = [e for e in entries if convertir_date_entree(e) >= seuil]
+        if limite > 0:
+            entries_fenetre = entries_fenetre[:limite]
 
-        resultats.append(
-            {
-                "source": source,
-                "titre": titre,
-                "url_origine": url_origine,
-                "date_publication": date_pub,
-                "texte_brut": texte_brut,
-            }
-        )
+        for entry in entries_fenetre:
+            url_origine = (getattr(entry, "link", "") or "").strip()
+            if not url_origine:
+                continue
 
-    return resultats
+            if Fiche.objects.filter(url_origine=url_origine).exists():
+                stats["doublons"] += 1
+                continue
+
+            titre = (getattr(entry, "title", "") or "Sans titre").strip()
+            date_pub = convertir_date_entree(entry)
+            description = (getattr(entry, "summary", "") or "").strip()
+
+            video_id = extraire_video_id(url_origine)
+            texte_brut = recuperer_transcription_youtube(video_id) or description
+
+            Fiche.objects.create(
+                source=source,
+                titre=titre,
+                url_origine=url_origine,
+                date_publication=date_pub,
+                resume_structure=texte_brut[:15000],
+                statut_filtre="brut",
+            )
+            stats["crees"] += 1
+
+    return stats

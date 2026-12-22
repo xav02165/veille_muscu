@@ -2,7 +2,7 @@ import json
 import os
 import urllib.error
 import urllib.request
-
+import time
 
 SYSTEM_PROMPT = """Tu es un analyste technique spécialisé en musculation (hypertrophie, force, perte de gras par l'entraînement).
 Règles strictes :
@@ -86,4 +86,22 @@ def resumer_et_filtrer(titre: str, texte_brut: str) -> dict:
             ),
         }
     
-   
+def appeler_gemini_avec_retry(payload_bytes: bytes, url: str, timeout: int = 30, tentatives: int = 3):
+    dernier_exc = None
+    for essai in range(tentatives):
+        try:
+            req = urllib.request.Request(
+                url,
+                data=payload_bytes,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            dernier_exc = exc
+            if exc.code in (429, 503) and essai < tentatives - 1:
+                time.sleep(2 ** (essai + 1))  # 2s, 4s
+                continue
+            raise
+    raise dernier_exc
